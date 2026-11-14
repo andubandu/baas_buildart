@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Projects Dashboard</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #f4f5f7; margin: 0; padding: 2rem; color: #111827; }
+    .container { max-width: 1000px; margin: 0 auto; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; }
+    .btn { padding: 0.55rem 1rem; border-radius: 5px; text-decoration: none; font-size: 0.9rem; font-weight: 600; border: none; cursor: pointer; display: inline-block; }
+    .btn-primary { background: #111827; color: white; }
+    .btn-edit { background: #2563eb; color: white; }
+    .btn-danger { background: #dc2626; color: white; }
+    .btn-ghost { background: transparent; color: #4b5563; border: 1px solid #d1d5db; }
+    table { width: 100%; border-collapse: collapse; background: white; border-radius: 8px; overflow: hidden; box-shadow: 0 1px 4px rgba(0,0,0,0.06); }
+    th, td { padding: 0.85rem 1rem; text-align: left; border-bottom: 1px solid #e5e7eb; }
+    th { background: #f9fafb; font-size: 0.85rem; text-transform: uppercase; color: #6b7280; }
+    img.thumb { width: 64px; height: 44px; object-fit: cover; border-radius: 4px; background: #eee; }
+    .actions { display: flex; gap: 0.5rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="topbar">
+      <h1>Projects (<%= projects.length %>)</h1>
+      <div style="display: flex; gap: 0.75rem;">
+        <a href="/project/new" class="btn btn-primary">+ New Project</a>
+        <form action="/admin/logout" method="POST" style="margin:0;">
+          <button type="submit" class="btn btn-ghost">Logout</button>
+        </form>
+      </div>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th>Image</th>
+          <th>Name</th>
+          <th>Status</th>
+          <th>Year</th>
+          <th>Available</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% projects.forEach(p => { %>
+          <tr>
+            <td>
+              <% if (p.image) { %>
+                <img class="thumb" src="<%= p.image %>" alt="" />
+              <% } %>
+            </td>
+            <td>
+              <strong><%= p.name %></strong><br />
+              <small style="color:#6b7280;"><%= p.location_en || p.location %></small>
+            </td>
+            <td><%= p.status %></td>
+            <td><%= p.year %></td>
+            <td><%= p.apartments_available %> / <%= p.apartments %></td>
+            <td>
+              <div class="actions">
+                <a href="/project/<%= p._id %>/edit" class="btn btn-edit">Edit</a>
+                <form action="/project/<%= p._id %>?_method=DELETE" method="POST" onsubmit="return confirm('Delete this project?');" style="margin:0;">
+                  <button type="submit" class="btn btn-danger">Delete</button>
+                </form>
+              </div>
+            </td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+</body>
+</html>
