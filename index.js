@@ -34,6 +34,34 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(methodOverride('_method'));
 
+let connectionPromise = null;
+async function connectDB() {
+  if (mongoose.connection.readyState === 1) return mongoose.connection;
+  if (!connectionPromise) {
+    connectionPromise = mongoose
+      .connect(process.env.MONGODB_URI)
+      .then((m) => {
+        console.log('Connected to MongoDB');
+        return m.connection;
+      })
+      .catch((err) => {
+        connectionPromise = null;
+        throw err;
+      });
+  }
+  return connectionPromise;
+}
+
+app.use(async (req, res, next) => {
+  try {
+    await connectDB();
+    next();
+  } catch (err) {
+    console.error('MongoDB connection error:', err);
+    res.status(500).send('Database connection failed');
+  }
+});
+
 app.use(
   session({
     secret: process.env.SESSION_SECRET,
@@ -50,24 +78,6 @@ app.use(
     },
   })
 );
-
-let isConnected = false;
-async function connectDB() {
-  if (isConnected) return;
-  await mongoose.connect(process.env.MONGODB_URI);
-  isConnected = true;
-  console.log('Connected to MongoDB');
-}
-
-app.use(async (req, res, next) => {
-  try {
-    await connectDB();
-    next();
-  } catch (err) {
-    console.error('MongoDB connection error:', err);
-    res.status(500).send('Database connection failed');
-  }
-});
 
 function requireAuth(req, res, next) {
   if (req.session && req.session.authenticated) {
@@ -161,20 +171,28 @@ app.get('/projects/:id', async (req, res) => {
 
 
 app.get('/admin/login', (req, res) => {
-  if (req.session.authenticated) return res.redirect('/admin');
+  if (req.session && req.session.authenticated) return res.redirect('/admin');
   res.render('login', { error: null });
 });
 
-app.post('/admin/login', (req, res) => {
-  if (req.body.password === process.env.ADMIN_PASSWORD) {
+app.post('/admin/login', (req, res, next) => {
+  if (process.env.ADMIN_PASSWORD && req.body.password === process.env.ADMIN_PASSWORD) {
     req.session.authenticated = true;
-    return res.redirect('/admin');
+    return req.session.save((err) => {
+      if (err) return next(err);
+      res.redirect('/admin');
+    });
   }
   res.status(401).render('login', { error: 'Incorrect password' });
 });
 
 app.post('/admin/logout', (req, res) => {
+  if (!req.session) {
+    res.clearCookie('connect.sid');
+    return res.redirect('/admin/login');
+  }
   req.session.destroy(() => {
+    res.clearCookie('connect.sid');
     res.redirect('/admin/login');
   });
 });
@@ -207,6 +225,9 @@ app.post('/project/new', requireAuth, projectUpload, async (req, res) => {
 
 app.get('/project/:id/edit', requireAuth, async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).send('Invalid project ID format');
+    }
     const project = await Project.findById(req.params.id).lean();
     if (!project) return res.status(404).send('Project not found');
     res.render('form', { project });
@@ -218,8 +239,12 @@ app.get('/project/:id/edit', requireAuth, async (req, res) => {
 
 app.put('/project/:id', requireAuth, projectUpload, async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).send('Invalid project ID format');
+    }
     const data = await buildProjectData(req);
-    await Project.findByIdAndUpdate(req.params.id, data, { new: true });
+    const updated = await Project.findByIdAndUpdate(req.params.id, data, { new: true });
+    if (!updated) return res.status(404).send('Project not found');
     res.redirect('/admin');
   } catch (err) {
     console.error('Error updating project:', err);
@@ -229,7 +254,11 @@ app.put('/project/:id', requireAuth, projectUpload, async (req, res) => {
 
 app.delete('/project/:id', requireAuth, async (req, res) => {
   try {
-    await Project.findByIdAndDelete(req.params.id);
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).send('Invalid project ID format');
+    }
+    const deleted = await Project.findByIdAndDelete(req.params.id);
+    if (!deleted) return res.status(404).send('Project not found');
     res.redirect('/admin');
   } catch (err) {
     console.error('Error deleting project:', err);
@@ -237,7 +266,7 @@ app.delete('/project/:id', requireAuth, async (req, res) => {
   }
 });
 
-if (process.env.NODE_ENV !== 'production') {
+if (!process.env.VERCEL && process.env.NODE_ENV !== 'production') {
   const PORT = process.env.PORT || 3000;
   app.listen(PORT, () => {
     console.log(`Server running on http://localhost:${PORT}`);
