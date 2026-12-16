@@ -4,7 +4,7 @@ const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
 const session = require('express-session');
-const MongoStore = require('connect-mongo');
+const { MongoStore } = require('connect-mongo');
 const methodOverride = require('method-override');
 const multer = require('multer');
 const cloudinary = require('cloudinary').v2;
@@ -129,7 +129,7 @@ async function buildProjectData(req) {
 
 
 app.get('/', (req, res) => {
-  res.json({ status: 'ok', endpoints: ['/projects', '/projects/:id', '/admin'] });
+  res.redirect('/admin');
 });
 
 app.get('/projects', async (req, res) => {
