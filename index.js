@@ -79,11 +79,40 @@ app.use(
   })
 );
 
+function hasValidAdminPassword(req) {
+  const adminPassword = process.env.ADMIN_PASSWORD;
+  if (!adminPassword) return false;
+
+  const authHeader = req.get('authorization');
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const token = authHeader.slice(7).trim();
+    if (token === adminPassword) return true;
+  }
+
+  const headerPassword = req.get('x-admin-password');
+  if (headerPassword && headerPassword === adminPassword) {
+    return true;
+  }
+
+  return false;
+}
+
+function isAuthenticated(req) {
+  return Boolean(req.session && req.session.authenticated) || hasValidAdminPassword(req);
+}
+
 function requireAuth(req, res, next) {
-  if (req.session && req.session.authenticated) {
+  if (isAuthenticated(req)) {
     return next();
   }
-  res.redirect('/admin/login');
+  res.redirect('/admin/login?warning=1');
+}
+
+function requireApiAuth(req, res, next) {
+  if (isAuthenticated(req)) {
+    return next();
+  }
+  res.status(401).json({ error: 'You must be logged in as admin to have access' });
 }
 
 function uploadToCloudinary(fileBuffer) {
@@ -139,10 +168,13 @@ async function buildProjectData(req) {
 
 
 app.get('/', (req, res) => {
-  res.redirect('/admin');
+  if (req.session && req.session.authenticated) {
+    return res.redirect('/admin');
+  }
+  res.redirect('/admin/login');
 });
 
-app.get('/projects', async (req, res) => {
+app.get('/projects', requireApiAuth, async (req, res) => {
   try {
     const projects = await Project.find().lean();
     res.json(projects);
@@ -152,7 +184,7 @@ app.get('/projects', async (req, res) => {
   }
 });
 
-app.get('/projects/:id', async (req, res) => {
+app.get('/projects/:id', requireApiAuth, async (req, res) => {
   try {
     const { id } = req.params;
     if (!mongoose.Types.ObjectId.isValid(id)) {
@@ -172,7 +204,10 @@ app.get('/projects/:id', async (req, res) => {
 
 app.get('/admin/login', (req, res) => {
   if (req.session && req.session.authenticated) return res.redirect('/admin');
-  res.render('login', { error: null });
+  const warning = req.query.warning
+    ? 'You must be logged in as admin to have access'
+    : null;
+  res.render('login', { error: null, warning });
 });
 
 app.post('/admin/login', (req, res, next) => {
@@ -183,7 +218,7 @@ app.post('/admin/login', (req, res, next) => {
       res.redirect('/admin');
     });
   }
-  res.status(401).render('login', { error: 'Incorrect password' });
+  res.status(401).render('login', { error: 'Incorrect password', warning: null });
 });
 
 app.post('/admin/logout', (req, res) => {
@@ -266,11 +301,19 @@ app.delete('/project/:id', requireAuth, async (req, res) => {
   }
 });
 
-if (!process.env.VERCEL && process.env.NODE_ENV !== 'production') {
-  const PORT = process.env.PORT || 3000;
-  app.listen(PORT, () => {
-    console.log(`Server running on http://localhost:${PORT}`);
+app.use((req, res) => {
+  if (!isAuthenticated(req)) {
+    if (req.accepts(['html', 'json']) === 'json') {
+      return res.status(401).json({ error: 'You must be logged in as admin to have access' });
+    }
+    return res.redirect('/admin/login?warning=1');
+  }
+  res.status(404).send('Not found');
+});
+
+  app.listen(3000, () => {
+    console.log('Server running on http://localhost:3000');
   });
-}
+
 
 module.exports = app;
